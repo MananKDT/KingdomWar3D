@@ -108,6 +108,9 @@ func _build_hud() -> void:
 	add_child(layer)
 	var root := Control.new()
 	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	# The full-screen HUD root must not consume taps intended for the 3D world.
+	# Individual buttons and panels keep their normal mouse filtering.
+	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	layer.add_child(root)
 
 	var top := PanelContainer.new()
