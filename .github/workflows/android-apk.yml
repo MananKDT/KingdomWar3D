@@ -51,6 +51,11 @@ jobs:
       - name: Import project
         run: godot --headless --editor --path . --quit
 
+      - name: Validate Android export preset
+        run: |
+          ! grep -q '^gradle_build/min_sdk=' export_presets.cfg
+          ! grep -q '^gradle_build/target_sdk=' export_presets.cfg
+
       - name: Export Android APK
         run: |
           mkdir -p build
