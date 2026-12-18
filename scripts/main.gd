@@ -116,24 +116,27 @@ func _build_hud() -> void:
 	var top := PanelContainer.new()
 	_apply_panel_style(top, Color(0.10, 0.16, 0.22, 0.96))
 	top.position = Vector2(12, 10)
-	top.custom_minimum_size = Vector2(520, 52)
+	top.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
+	top.position = Vector2(10, 10)
+	top.offset_right = -196
+	top.custom_minimum_size = Vector2(0, 50)
 	root.add_child(top)
 	var resources := HBoxContainer.new()
 	top.add_child(resources)
-	gold_label = _make_label("Gold: 500", 19)
+	gold_label = _make_label("GOLD 500", 15)
 	resources.add_child(gold_label)
 	resources.add_child(_spacer(10))
-	elixir_label = _make_label("Elixir: 500", 19)
+	elixir_label = _make_label("ELIXIR 500", 15)
 	resources.add_child(elixir_label)
 	resources.add_child(_spacer(10))
-	trophy_label = _make_label("Trophies: 0", 19)
+	trophy_label = _make_label("CUPS 0", 15)
 	resources.add_child(trophy_label)
 
 	var right := PanelContainer.new()
 	_apply_panel_style(right, Color(0.10, 0.16, 0.22, 0.96))
 	right.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	right.position = Vector2(-206, 72)
-	right.custom_minimum_size = Vector2(194, 360)
+	right.position = Vector2(-184, 68)
+	right.custom_minimum_size = Vector2(174, 310)
 	root.add_child(right)
 	var right_col := VBoxContainer.new()
 	right.add_child(right_col)
@@ -145,7 +148,7 @@ func _build_hud() -> void:
 	for name in ["Gold Mine", "Elixir Pump", "Archer Tower", "Barracks", "Wall"]:
 		var b := Button.new()
 		b.text = "%s  (%dG/%dE)" % [name, BUILDINGS[name].gold, BUILDINGS[name].elixir]
-		b.custom_minimum_size.y = 38
+		b.custom_minimum_size.y = 34
 		_style_button(b)
 		b.pressed.connect(_select_building.bind(name))
 		build_menu.add_child(b)
@@ -172,12 +175,14 @@ func _build_hud() -> void:
 	army_label = _make_label("Army: 0 / 20", 17)
 	action_menu.add_child(army_label)
 	var train := Button.new()
-	train.text = "Train troop (50 elixir)"
+	train.text = "TRAIN  •  50 ELIXIR"
+	train.custom_minimum_size.y = 34
 	_style_button(train, Color(0.40, 0.22, 0.55))
 	train.pressed.connect(_train_troop)
 	action_menu.add_child(train)
 	var raid := Button.new()
-	raid.text = "Find opponent / RAID"
+	raid.text = "ATTACK  /  RAID"
+	raid.custom_minimum_size.y = 36
 	_style_button(raid, Color(0.65, 0.22, 0.12))
 	raid.pressed.connect(_start_raid)
 	action_menu.add_child(raid)
@@ -185,7 +190,8 @@ func _build_hud() -> void:
 	var status_panel := PanelContainer.new()
 	_apply_panel_style(status_panel, Color(0.08, 0.12, 0.17, 0.94))
 	status_panel.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
-	status_panel.position = Vector2(320, -58)
+	status_panel.position = Vector2(12, -58)
+	status_panel.offset_right = -196
 	status_panel.custom_minimum_size.y = 46
 	root.add_child(status_panel)
 	status_label = _make_label("Build your village, train troops and raid an enemy base.", 16)
@@ -333,7 +339,7 @@ func _select_building(building_name: String) -> void:
 	detail_label.text = "Placing: %s | Tap an empty tile." % building_name
 	status_label.text = "Selected %s. Tap an empty tile to build." % building_name
 
-func _unhandled_input(event: InputEvent) -> void:
+func _input(event: InputEvent) -> void:
 	if battle_active:
 		return
 	if event is InputEventScreenTouch and event.pressed:
@@ -343,9 +349,11 @@ func _unhandled_input(event: InputEvent) -> void:
 
 func _try_place_at(screen_position: Vector2) -> void:
 	# Ignore taps over the HUD.
-	if screen_position.x > get_viewport().get_visible_rect().size.x - 220:
+	var viewport_size := get_viewport().get_visible_rect().size
+	# Reserve only the actual HUD strips so most of the phone screen remains playable.
+	if screen_position.x >= viewport_size.x - 184:
 		return
-	if screen_position.y < 62 or screen_position.y > get_viewport().get_visible_rect().size.y - 125:
+	if screen_position.y < 66 or screen_position.y >= viewport_size.y - 112:
 		return
 	var camera := get_viewport().get_camera_3d()
 	if camera == null:
@@ -583,9 +591,9 @@ func _finish_raid() -> void:
 func _update_hud() -> void:
 	if gold_label == null:
 		return
-	gold_label.text = "Gold: %d" % gold
-	elixir_label.text = "Elixir: %d" % elixir
-	trophy_label.text = "Trophies: %d" % trophies
+	gold_label.text = "GOLD %d" % gold
+	elixir_label.text = "ELIXIR %d" % elixir
+	trophy_label.text = "CUPS %d" % trophies
 	army_label.text = "Army: %d / %d" % [army, max_army]
 
 func _save_game() -> void:
