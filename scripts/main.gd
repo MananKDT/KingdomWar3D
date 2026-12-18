@@ -10,7 +10,12 @@ const BUILDINGS := {
 	"Elixir Pump": {"gold": 0, "elixir": 100, "hp": 300, "income": 8, "color": Color(0.68, 0.25, 0.78)},
 	"Archer Tower": {"gold": 150, "elixir": 100, "hp": 650, "income": 0, "color": Color(0.48, 0.56, 0.66)},
 	"Barracks": {"gold": 120, "elixir": 120, "hp": 500, "income": 0, "color": Color(0.72, 0.32, 0.22)},
-	"Wall": {"gold": 25, "elixir": 0, "hp": 900, "income": 0, "color": Color(0.58, 0.55, 0.48)}
+	"Wall": {"gold": 25, "elixir": 0, "hp": 900, "income": 0, "color": Color(0.58, 0.55, 0.48)},
+	"Army Camp": {"gold": 100, "elixir": 100, "hp": 700, "income": 0, "color": Color(0.30, 0.55, 0.78)},
+	"Gold Storage": {"gold": 150, "elixir": 0, "hp": 800, "income": 0, "color": Color(0.78, 0.61, 0.18)},
+	"Elixir Storage": {"gold": 0, "elixir": 150, "hp": 800, "income": 0, "color": Color(0.62, 0.30, 0.78)},
+	"Cannon": {"gold": 200, "elixir": 150, "hp": 850, "income": 0, "color": Color(0.38, 0.42, 0.48)},
+	"Builder Hut": {"gold": 250, "elixir": 250, "hp": 600, "income": 0, "color": Color(0.58, 0.38, 0.22)}
 }
 
 var gold := 500
@@ -20,7 +25,10 @@ var selected_building := "Gold Mine"
 var selected_node: Node3D
 var buildings: Array[Node3D] = []
 var army := 0
-var max_army := 20
+var max_army := 10
+var gold_capacity := 5000
+var elixir_capacity := 5000
+var raid_losses := 0
 var battle_active := false
 var battle_time := 0.0
 var battle_duration := 22.0
@@ -136,24 +144,28 @@ func _build_hud() -> void:
 	_apply_panel_style(right, Color(0.10, 0.16, 0.22, 0.96))
 	right.set_anchors_preset(Control.PRESET_TOP_RIGHT)
 	right.position = Vector2(-184, 68)
-	right.custom_minimum_size = Vector2(174, 310)
+	right.custom_minimum_size = Vector2(174, 390)
 	root.add_child(right)
 	var right_col := VBoxContainer.new()
 	right.add_child(right_col)
 	var build_title := _make_label("VILLAGE", 21)
 	build_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	right_col.add_child(build_title)
+	var build_scroll := ScrollContainer.new()
+	build_scroll.custom_minimum_size = Vector2(150, 210)
+	build_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	right_col.add_child(build_scroll)
 	build_menu = VBoxContainer.new()
-	right_col.add_child(build_menu)
-	for name in ["Gold Mine", "Elixir Pump", "Archer Tower", "Barracks", "Wall"]:
+	build_scroll.add_child(build_menu)
+	for name in ["Gold Mine", "Elixir Pump", "Archer Tower", "Barracks", "Wall", "Army Camp", "Gold Storage", "Elixir Storage", "Cannon", "Builder Hut"]:
 		var b := Button.new()
-		b.text = "%s  (%dG/%dE)" % [name, BUILDINGS[name].gold, BUILDINGS[name].elixir]
+		b.text = name
 		b.custom_minimum_size.y = 34
 		_style_button(b)
 		b.pressed.connect(_select_building.bind(name))
 		build_menu.add_child(b)
 	var upgrade_button := Button.new()
-	upgrade_button.text = "Upgrade selected"
+	upgrade_button.text = "UPGRADE SELECTED"
 	upgrade_button.custom_minimum_size.y = 42
 	_style_button(upgrade_button, Color(0.20, 0.43, 0.24))
 	upgrade_button.pressed.connect(_upgrade_selected)
@@ -168,7 +180,7 @@ func _build_hud() -> void:
 	_apply_panel_style(bottom, Color(0.10, 0.16, 0.22, 0.96))
 	bottom.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
 	bottom.position = Vector2(12, -122)
-	bottom.custom_minimum_size = Vector2(290, 108)
+	bottom.custom_minimum_size = Vector2(190, 108)
 	root.add_child(bottom)
 	action_menu = VBoxContainer.new()
 	bottom.add_child(action_menu)
@@ -332,6 +344,8 @@ func _create_default_village() -> void:
 	_add_building("Gold Mine", Vector3(-4, 0, -3), false)
 	_add_building("Elixir Pump", Vector3(4, 0, -3), false)
 	_add_building("Barracks", Vector3(-4, 0, 3), false)
+	_add_building("Army Camp", Vector3(4, 0, 3), false)
+	_recalculate_capacities()
 
 func _select_building(building_name: String) -> void:
 	selected_building = building_name
@@ -438,6 +452,7 @@ func _upgrade_selected() -> void:
 	buildings.erase(selected_node)
 	selected_node.queue_free()
 	selected_node = _add_building(kind, position_now, false, new_level)
+	_recalculate_capacities()
 	_update_hud()
 	detail_label.text = "%s | Level %d" % [kind, new_level]
 	status_label.text = "%s upgraded to level %d!" % [kind, new_level]
@@ -452,10 +467,10 @@ func _collect_income() -> void:
 		var kind: String = building.get_meta("kind")
 		var level: int = building.get_meta("level")
 		if kind == "Gold Mine":
-			gold = mini(gold + 8 * level, MAX_RESOURCE)
+			gold = mini(gold + 8 * level, gold_capacity)
 			_spawn_floating_text(building.position, "+8 GOLD", Color(1.0, 0.82, 0.22))
 		elif kind == "Elixir Pump":
-			elixir = mini(elixir + 8 * level, MAX_RESOURCE)
+			elixir = mini(elixir + 8 * level, elixir_capacity)
 			_spawn_floating_text(building.position, "+8 ELIXIR", Color(0.82, 0.48, 1.0))
 	_update_hud()
 
@@ -493,6 +508,7 @@ func _start_raid() -> void:
 	battle_troops = army
 	battle_destroyed = 0
 	battle_damage = 0.0
+	raid_losses = 0
 	army = 0
 	for building in buildings:
 		building.visible = false
@@ -536,13 +552,21 @@ func _spawn_enemy_base() -> void:
 		mat.albedo_color = [Color(0.75, 0.34, 0.22), Color(0.62, 0.56, 0.42), Color(0.42, 0.52, 0.68)][i % 3]
 		enemy.material_override = mat
 		enemy.set_meta("hp", 100.0)
+		enemy.set_meta("defense", 0.8 if i == 2 else 0.0)
 		add_child(enemy)
 		enemy_nodes.append(enemy)
 
 func _update_battle(delta: float) -> void:
 	battle_time += delta
-	var alive := maxf(0.0, float(battle_troops) - battle_time * 0.12)
-	battle_damage += delta * float(battle_troops) * 1.25
+	var defensive_power := 0.0
+	for node in enemy_nodes:
+		if is_instance_valid(node) and node.has_meta("defense"):
+			defensive_power += float(node.get_meta("defense"))
+	if defensive_power <= 0.0:
+		defensive_power = 0.8
+	raid_losses = mini(battle_troops, int(battle_time * defensive_power * 0.12))
+	var survivors_now := maxi(0, battle_troops - raid_losses)
+	battle_damage += delta * float(maxi(1, survivors_now)) * 1.25
 	var target_index := int(battle_damage / 100.0)
 	battle_destroyed = mini(target_index, 5)
 	for i in range(troop_nodes.size()):
@@ -557,7 +581,7 @@ func _update_battle(delta: float) -> void:
 		var node: Node3D = enemy_nodes[i]
 		if is_instance_valid(node):
 			node.visible = i > battle_destroyed
-	battle_label.text = "RAID  %d%% destroyed  |  %d troops deployed" % [mini(battle_destroyed * 20 + int(fmod(battle_damage, 100.0) / 5.0), 100), battle_troops]
+	battle_label.text = "RAID  %d%% destroyed  |  %d troops left" % [mini(battle_destroyed * 20 + int(fmod(battle_damage, 100.0) / 5.0), 100), maxi(0, battle_troops - raid_losses)]
 	if battle_time >= battle_duration or battle_destroyed >= 5 or alive <= 0.0:
 		_finish_raid()
 
@@ -566,11 +590,11 @@ func _finish_raid() -> void:
 	var percent := mini(battle_destroyed * 20 + int(fmod(battle_damage, 100.0) / 5.0), 100)
 	var reward_gold := 100 + percent * 8
 	var reward_elixir := 100 + percent * 8
-	gold = mini(gold + reward_gold, MAX_RESOURCE)
-	elixir = mini(elixir + reward_elixir, MAX_RESOURCE)
+	gold = mini(gold + reward_gold, gold_capacity)
+	elixir = mini(elixir + reward_elixir, elixir_capacity)
 	if percent >= 50:
 		trophies += 5 + int(percent / 20)
-	army = int(float(battle_troops) * 0.35)
+	army = mini(max_army, maxi(0, battle_troops - raid_losses))
 	for node in troop_nodes:
 		if is_instance_valid(node):
 			node.queue_free()
@@ -588,6 +612,26 @@ func _finish_raid() -> void:
 	status_label.text = "Raid complete: %d%% destroyed. Loot: %d gold + %d elixir. Survivors: %d." % [percent, reward_gold, reward_elixir, army]
 	_save_game()
 
+func _recalculate_capacities() -> void:
+	max_army = 0
+	gold_capacity = 5000
+	elixir_capacity = 5000
+	for building in buildings:
+		if not is_instance_valid(building):
+			continue
+		var kind: String = building.get_meta("kind")
+		var level: int = int(building.get_meta("level"))
+		if kind == "Army Camp":
+			max_army += 10 * level
+		elif kind == "Gold Storage":
+			gold_capacity += 5000 * level
+		elif kind == "Elixir Storage":
+			elixir_capacity += 5000 * level
+	max_army = maxi(max_army, 10)
+	army = mini(army, max_army)
+	gold = mini(gold, gold_capacity)
+	elixir = mini(elixir, elixir_capacity)
+
 func _update_hud() -> void:
 	if gold_label == null:
 		return
@@ -602,6 +646,7 @@ func _save_game() -> void:
 	config.set_value("village", "elixir", elixir)
 	config.set_value("village", "trophies", trophies)
 	config.set_value("village", "army", army)
+	config.set_value("village", "version", 2)
 	var saved_buildings: Array[Dictionary] = []
 	for building in buildings:
 		if is_instance_valid(building):
@@ -634,3 +679,4 @@ func _load_game() -> void:
 			if item is Dictionary and BUILDINGS.has(item.get("kind", "")):
 				_add_building(item.kind, Vector3(float(item.x), 0, float(item.z)), false, int(item.get("level", 1)))
 		status_label.text = "Village restored from your last save."
+	_recalculate_capacities()
