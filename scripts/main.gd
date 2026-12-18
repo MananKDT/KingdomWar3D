@@ -41,6 +41,7 @@ var autosave_timer: Timer
 var enemy_nodes: Array[Node3D] = []
 var troop_nodes: Array[Node3D] = []
 var rng := RandomNumberGenerator.new()
+var selection_ring: MeshInstance3D
 
 func _ready() -> void:
 	rng.randomize()
@@ -110,6 +111,7 @@ func _build_hud() -> void:
 	layer.add_child(root)
 
 	var top := PanelContainer.new()
+	_apply_panel_style(top, Color(0.10, 0.16, 0.22, 0.96))
 	top.position = Vector2(12, 10)
 	top.custom_minimum_size = Vector2(520, 52)
 	root.add_child(top)
@@ -125,6 +127,7 @@ func _build_hud() -> void:
 	resources.add_child(trophy_label)
 
 	var right := PanelContainer.new()
+	_apply_panel_style(right, Color(0.10, 0.16, 0.22, 0.96))
 	right.set_anchors_preset(Control.PRESET_TOP_RIGHT)
 	right.position = Vector2(-206, 72)
 	right.custom_minimum_size = Vector2(194, 360)
@@ -140,19 +143,23 @@ func _build_hud() -> void:
 		var b := Button.new()
 		b.text = "%s  (%dG/%dE)" % [name, BUILDINGS[name].gold, BUILDINGS[name].elixir]
 		b.custom_minimum_size.y = 38
+		_style_button(b)
 		b.pressed.connect(_select_building.bind(name))
 		build_menu.add_child(b)
 	var upgrade_button := Button.new()
 	upgrade_button.text = "Upgrade selected"
 	upgrade_button.custom_minimum_size.y = 42
+	_style_button(upgrade_button, Color(0.20, 0.43, 0.24))
 	upgrade_button.pressed.connect(_upgrade_selected)
 	right_col.add_child(upgrade_button)
 	var save_button := Button.new()
 	save_button.text = "Save village"
+	_style_button(save_button, Color(0.20, 0.32, 0.48))
 	save_button.pressed.connect(_save_game)
 	right_col.add_child(save_button)
 
 	var bottom := PanelContainer.new()
+	_apply_panel_style(bottom, Color(0.10, 0.16, 0.22, 0.96))
 	bottom.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
 	bottom.position = Vector2(12, -122)
 	bottom.custom_minimum_size = Vector2(290, 108)
@@ -163,14 +170,17 @@ func _build_hud() -> void:
 	action_menu.add_child(army_label)
 	var train := Button.new()
 	train.text = "Train troop (50 elixir)"
+	_style_button(train, Color(0.40, 0.22, 0.55))
 	train.pressed.connect(_train_troop)
 	action_menu.add_child(train)
 	var raid := Button.new()
 	raid.text = "Find opponent / RAID"
+	_style_button(raid, Color(0.65, 0.22, 0.12))
 	raid.pressed.connect(_start_raid)
 	action_menu.add_child(raid)
 
 	var status_panel := PanelContainer.new()
+	_apply_panel_style(status_panel, Color(0.08, 0.12, 0.17, 0.94))
 	status_panel.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
 	status_panel.position = Vector2(320, -58)
 	status_panel.custom_minimum_size.y = 46
@@ -179,6 +189,7 @@ func _build_hud() -> void:
 	status_panel.add_child(status_label)
 
 	var battle_panel := PanelContainer.new()
+	_apply_panel_style(battle_panel, Color(0.42, 0.12, 0.09, 0.97))
 	battle_panel.set_anchors_preset(Control.PRESET_TOP_WIDE)
 	battle_panel.position = Vector2(0, 66)
 	battle_panel.visible = false
@@ -193,6 +204,96 @@ func _build_hud() -> void:
 	detail_label.set_anchors_preset(Control.PRESET_TOP_LEFT)
 	detail_label.position = Vector2(16, 70)
 	root.add_child(detail_label)
+
+
+func _apply_panel_style(panel: PanelContainer, color: Color) -> void:
+	var style := StyleBoxFlat.new()
+	style.bg_color = color
+	style.border_color = Color(0.82, 0.69, 0.38, 0.95)
+	style.set_border_width_all(2)
+	style.set_corner_radius_all(12)
+	style.content_margin_left = 10
+	style.content_margin_right = 10
+	style.content_margin_top = 8
+	style.content_margin_bottom = 8
+	panel.add_theme_stylebox_override("panel", style)
+
+func _style_button(button: Button, accent: Color = Color(0.22, 0.32, 0.39)) -> void:
+	var normal := StyleBoxFlat.new()
+	normal.bg_color = accent
+	normal.border_color = accent.lightened(0.35)
+	normal.set_border_width_all(1)
+	normal.set_corner_radius_all(8)
+	normal.content_margin_left = 8
+	normal.content_margin_right = 8
+	normal.content_margin_top = 5
+	normal.content_margin_bottom = 5
+	var hover := normal.duplicate() as StyleBoxFlat
+	hover.bg_color = accent.lightened(0.18)
+	var pressed := normal.duplicate() as StyleBoxFlat
+	pressed.bg_color = accent.darkened(0.2)
+	button.add_theme_stylebox_override("normal", normal)
+	button.add_theme_stylebox_override("hover", hover)
+	button.add_theme_stylebox_override("pressed", pressed)
+	button.add_theme_color_override("font_color", Color(1.0, 0.96, 0.82))
+	button.add_theme_color_override("font_hover_color", Color.WHITE)
+	button.add_theme_font_size_override("font_size", 15)
+
+func _spawn_floating_text(at: Vector3, message: String, tint: Color) -> void:
+	var label := Label3D.new()
+	label.text = message
+	label.font_size = 48
+	label.pixel_size = 0.008
+	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	label.modulate = tint
+	label.outline_size = 8
+	label.outline_modulate = Color(0.08, 0.08, 0.08, 0.9)
+	label.position = at + Vector3(0, 1.8, 0)
+	add_child(label)
+	var tween := create_tween()
+	tween.set_parallel(true)
+	tween.tween_property(label, "position:y", label.position.y + 2.0, 1.0).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	tween.tween_property(label, "modulate:a", 0.0, 1.0).set_delay(0.35)
+	tween.chain().tween_callback(label.queue_free)
+
+func _spawn_build_effect(at: Vector3, tint: Color) -> void:
+	var ring := MeshInstance3D.new()
+	var torus := TorusMesh.new()
+	torus.inner_radius = 0.72
+	torus.outer_radius = 0.88
+	ring.mesh = torus
+	ring.position = at + Vector3(0, 0.12, 0)
+	var glow := StandardMaterial3D.new()
+	glow.albedo_color = tint
+	glow.emission_enabled = true
+	glow.emission = tint
+	glow.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	glow.albedo_color.a = 0.85
+	ring.material_override = glow
+	add_child(ring)
+	ring.scale = Vector3(0.25, 0.25, 0.25)
+	var tween := create_tween()
+	tween.set_parallel(true)
+	tween.tween_property(ring, "scale", Vector3(2.3, 2.3, 2.3), 0.55).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tween.tween_property(glow, "albedo_color:a", 0.0, 0.55)
+	tween.chain().tween_callback(ring.queue_free)
+	_spawn_floating_text(at, "BUILT!", Color(1.0, 0.9, 0.48))
+
+func _show_selection_ring(target: Node3D) -> void:
+	if is_instance_valid(selection_ring):
+		selection_ring.queue_free()
+	selection_ring = MeshInstance3D.new()
+	var torus := TorusMesh.new()
+	torus.inner_radius = 0.95
+	torus.outer_radius = 1.08
+	selection_ring.mesh = torus
+	selection_ring.position = target.position + Vector3(0, 0.08, 0)
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(1.0, 0.88, 0.28)
+	mat.emission_enabled = true
+	mat.emission = Color(1.0, 0.72, 0.12)
+	selection_ring.material_override = mat
+	add_child(selection_ring)
 
 func _make_label(value: String, size: int) -> Label:
 	var label := Label.new()
@@ -257,6 +358,7 @@ func _try_place_at(screen_position: Vector2) -> void:
 	for existing in buildings:
 		if existing.position.distance_to(snapped) < 1.0:
 			selected_node = existing
+			_show_selection_ring(existing)
 			detail_label.text = "%s | Level %d | HP %d" % [existing.get_meta("kind"), existing.get_meta("level"), existing.get_meta("hp")]
 			status_label.text = "Selected %s. Upgrade it or choose another building." % existing.get_meta("kind")
 			return
@@ -300,6 +402,7 @@ func _add_building(kind: String, at: Vector3, announce: bool, level: int = 1) ->
 	holder.add_child(roof)
 	buildings.append(holder)
 	if announce:
+		_spawn_build_effect(at, data.color)
 		status_label.text = "%s placed." % kind
 	return holder
 
@@ -317,6 +420,9 @@ func _upgrade_selected() -> void:
 	gold -= cost_gold
 	elixir -= cost_elixir
 	var position_now := selected_node.position
+	if is_instance_valid(selection_ring):
+		selection_ring.queue_free()
+		selection_ring = null
 	var new_level := level + 1
 	buildings.erase(selected_node)
 	selected_node.queue_free()
@@ -324,6 +430,7 @@ func _upgrade_selected() -> void:
 	_update_hud()
 	detail_label.text = "%s | Level %d" % [kind, new_level]
 	status_label.text = "%s upgraded to level %d!" % [kind, new_level]
+	_spawn_build_effect(position_now, Color(0.95, 0.78, 0.25))
 
 func _collect_income() -> void:
 	if battle_active:
@@ -335,8 +442,10 @@ func _collect_income() -> void:
 		var level: int = building.get_meta("level")
 		if kind == "Gold Mine":
 			gold = mini(gold + 8 * level, MAX_RESOURCE)
+			_spawn_floating_text(building.position, "+8 GOLD", Color(1.0, 0.82, 0.22))
 		elif kind == "Elixir Pump":
 			elixir = mini(elixir + 8 * level, MAX_RESOURCE)
+			_spawn_floating_text(building.position, "+8 ELIXIR", Color(0.82, 0.48, 1.0))
 	_update_hud()
 
 func _train_troop() -> void:
