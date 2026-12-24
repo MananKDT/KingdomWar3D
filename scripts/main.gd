@@ -423,13 +423,99 @@ func _add_building(kind: String, at: Vector3, announce: bool, level: int = 1) ->
 	roof.position.y = 1.25 + level * 0.12
 	var roof_mat := StandardMaterial3D.new()
 	roof_mat.albedo_color = Color(0.42, 0.20, 0.12)
+	roof_mat.roughness = 0.9
 	roof.material_override = roof_mat
 	holder.add_child(roof)
+	_add_building_details(holder, kind, level, data.color)
 	buildings.append(holder)
 	if announce:
 		_spawn_build_effect(at, data.color)
 		status_label.text = "%s placed." % kind
 	return holder
+
+func _add_building_details(holder: Node3D, kind: String, level: int, accent: Color) -> void:
+	# Extra procedural geometry gives each structure a recognizable silhouette
+	# without external assets, keeping Android exports self-contained.
+	if kind == "Town Hall":
+		var tower := MeshInstance3D.new()
+		var tower_mesh := BoxMesh.new()
+		tower_mesh.size = Vector3(0.48, 1.55, 0.48)
+		tower.mesh = tower_mesh
+		tower.position = Vector3(0.35, 1.55, 0.2)
+		var tower_mat := StandardMaterial3D.new()
+		tower_mat.albedo_color = Color(0.82, 0.70, 0.48)
+		tower.material_override = tower_mat
+		holder.add_child(tower)
+		_add_roof_cap(holder, Vector3(0.35, 2.42, 0.2), Color(0.55, 0.16, 0.12), 0.55)
+	elif kind == "Gold Mine" or kind == "Elixir Pump":
+		var pipe := MeshInstance3D.new()
+		var pipe_mesh := CylinderMesh.new()
+		pipe_mesh.top_radius = 0.12
+		pipe_mesh.bottom_radius = 0.16
+		pipe_mesh.height = 1.0
+		pipe.mesh = pipe_mesh
+		pipe.position = Vector3(0.48, 1.0, 0.35)
+		var pipe_mat := StandardMaterial3D.new()
+		pipe_mat.albedo_color = accent.lightened(0.25)
+		pipe_mat.metallic = 0.35
+		pipe.material_override = pipe_mat
+		holder.add_child(pipe)
+		var tank := MeshInstance3D.new()
+		var tank_mesh := CylinderMesh.new()
+		tank_mesh.top_radius = 0.38
+		tank_mesh.bottom_radius = 0.38
+		tank_mesh.height = 0.72
+		tank.mesh = tank_mesh
+		tank.position = Vector3(-0.42, 0.88, -0.32)
+		tank.material_override = pipe_mat
+		holder.add_child(tank)
+	elif kind == "Archer Tower" or kind == "Cannon":
+		var barrel := MeshInstance3D.new()
+		var barrel_mesh := CylinderMesh.new()
+		barrel_mesh.top_radius = 0.17 if kind == "Cannon" else 0.10
+		barrel_mesh.bottom_radius = 0.20 if kind == "Cannon" else 0.13
+		barrel_mesh.height = 0.9 if kind == "Cannon" else 0.55
+		barrel.mesh = barrel_mesh
+		barrel.rotation_degrees.x = 90
+		barrel.position = Vector3(0.0, 1.0 + level * 0.12, -0.48)
+		var metal := StandardMaterial3D.new()
+		metal.albedo_color = Color(0.22, 0.25, 0.29)
+		metal.metallic = 0.55
+		barrel.material_override = metal
+		holder.add_child(barrel)
+	elif kind == "Barracks" or kind == "Builder Hut":
+		var door := MeshInstance3D.new()
+		var door_mesh := BoxMesh.new()
+		door_mesh.size = Vector3(0.42, 0.72, 0.08)
+		door.mesh = door_mesh
+		door.position = Vector3(0.0, 0.38, -0.76)
+		var wood := StandardMaterial3D.new()
+		wood.albedo_color = Color(0.20, 0.10, 0.055)
+		door.material_override = wood
+		holder.add_child(door)
+	elif kind == "Wall":
+		var cap := MeshInstance3D.new()
+		var cap_mesh := BoxMesh.new()
+		cap_mesh.size = Vector3(1.55, 0.16, 1.55)
+		cap.mesh = cap_mesh
+		cap.position.y = 0.62
+		var stone := StandardMaterial3D.new()
+		stone.albedo_color = Color(0.78, 0.75, 0.66)
+		cap.material_override = stone
+		holder.add_child(cap)
+
+func _add_roof_cap(holder: Node3D, at: Vector3, tint: Color, radius: float) -> void:
+	var cap := MeshInstance3D.new()
+	var mesh := CylinderMesh.new()
+	mesh.top_radius = 0.02
+	mesh.bottom_radius = radius
+	mesh.height = 0.55
+	cap.mesh = mesh
+	cap.position = at
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = tint
+	cap.material_override = mat
+	holder.add_child(cap)
 
 func _upgrade_selected() -> void:
 	if selected_node == null or not is_instance_valid(selected_node):
@@ -560,28 +646,48 @@ func _update_battle(delta: float) -> void:
 	battle_time += delta
 	var defensive_power := 0.0
 	for node in enemy_nodes:
-		if is_instance_valid(node) and node.has_meta("defense"):
+		if is_instance_valid(node) and node.has_meta("defense") and float(node.get_meta("hp")) > 0.0:
 			defensive_power += float(node.get_meta("defense"))
 	if defensive_power <= 0.0:
-		defensive_power = 0.8
-	raid_losses = mini(battle_troops, int(battle_time * defensive_power * 0.12))
+		defensive_power = 0.25
+	raid_losses = mini(battle_troops, int(battle_time * defensive_power * 0.35))
 	var survivors_now := maxi(0, battle_troops - raid_losses)
-	battle_damage += delta * float(maxi(1, survivors_now)) * 1.25
-	var target_index := int(battle_damage / 100.0)
-	battle_destroyed = mini(target_index, 5)
+	# Troops seek the first living structure and deal damage only when in range.
+	var living_targets: Array[Node3D] = []
+	for i in range(1, enemy_nodes.size()):
+		var candidate: Node3D = enemy_nodes[i]
+		if is_instance_valid(candidate) and float(candidate.get_meta("hp", 0.0)) > 0.0:
+			living_targets.append(candidate)
+	battle_destroyed = 5 - living_targets.size()
 	for i in range(troop_nodes.size()):
 		var troop: Node3D = troop_nodes[i]
 		if not is_instance_valid(troop):
 			continue
-		var target_x := -6.0 + float(i % 5) * 3.0
-		troop.position.x = lerpf(troop.position.x, target_x, delta * 0.7)
-		troop.position.z = lerpf(troop.position.z, -9.0, delta * 0.7)
+		if i >= survivors_now:
+			troop.visible = false
+			continue
+		troop.visible = true
+		if living_targets.is_empty():
+			continue
+		var target: Node3D = living_targets[i % living_targets.size()]
+		var destination := target.position + Vector3(0.0, 0.45, 1.25)
+		troop.position = troop.position.move_toward(destination, delta * 2.4)
 		troop.position.y = 0.55 + sin(battle_time * 6.0 + i) * 0.08
+		if troop.position.distance_to(destination) < 1.7:
+			var hp := float(target.get_meta("hp"))
+			hp -= delta * 28.0
+			target.set_meta("hp", hp)
+			battle_damage += delta * 28.0
+			if hp <= 0.0:
+				target.visible = false
+				_spawn_floating_text(target.position, "DESTROYED!", Color(1.0, 0.65, 0.25))
+	battle_destroyed = 5
 	for i in range(1, enemy_nodes.size()):
-		var node: Node3D = enemy_nodes[i]
-		if is_instance_valid(node):
-			node.visible = i > battle_destroyed
-	battle_label.text = "RAID  %d%% destroyed  |  %d troops left" % [mini(battle_destroyed * 20 + int(fmod(battle_damage, 100.0) / 5.0), 100), maxi(0, battle_troops - raid_losses)]
+		var enemy: Node3D = enemy_nodes[i]
+		if is_instance_valid(enemy) and float(enemy.get_meta("hp", 0.0)) > 0.0:
+			battle_destroyed -= 1
+	var percent := mini(battle_destroyed * 20, 100)
+	battle_label.text = "RAID  %d%% destroyed  |  %d troops left" % [percent, survivors_now]
 	if battle_time >= battle_duration or battle_destroyed >= 5 or raid_losses >= battle_troops:
 		_finish_raid()
 
