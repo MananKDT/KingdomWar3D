@@ -51,11 +51,14 @@ var troop_nodes: Array[Node3D] = []
 var rng := RandomNumberGenerator.new()
 var selection_ring: MeshInstance3D
 var world_camera: Camera3D
+var placement_ghost: MeshInstance3D
+var placement_ghost_material: StandardMaterial3D
 
 func _ready() -> void:
 	rng.randomize()
 	_build_world()
 	_build_hud()
+	_create_placement_preview()
 	_create_default_village()
 	_start_timers()
 	_load_game()
@@ -64,6 +67,51 @@ func _ready() -> void:
 func _process(delta: float) -> void:
 	if battle_active:
 		_update_battle(delta)
+
+func _create_placement_preview() -> void:
+	placement_ghost = MeshInstance3D.new()
+	var preview_mesh := BoxMesh.new()
+	preview_mesh.size = Vector3(1.82, 0.10, 1.82)
+	placement_ghost.mesh = preview_mesh
+	placement_ghost.position.y = 0.06
+	placement_ghost_material = StandardMaterial3D.new()
+	placement_ghost_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	placement_ghost_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	placement_ghost_material.albedo_color = Color(0.25, 0.95, 0.35, 0.42)
+	placement_ghost.material_override = placement_ghost_material
+	placement_ghost.visible = false
+	add_child(placement_ghost)
+
+func _is_hud_position(screen_position: Vector2) -> bool:
+	var viewport_size := get_viewport().get_visible_rect().size
+	return screen_position.x >= viewport_size.x - 184 or screen_position.y < 66 or screen_position.y >= viewport_size.y - 112
+
+func _update_placement_preview(screen_position: Vector2) -> void:
+	if placement_ghost == null or battle_active:
+		return
+	if _is_hud_position(screen_position):
+		placement_ghost.visible = false
+		return
+	var camera := get_viewport().get_camera_3d()
+	if camera == null:
+		return
+	var origin := camera.project_ray_origin(screen_position)
+	var direction := camera.project_ray_normal(screen_position)
+	var hit = Plane(Vector3.UP, 0.0).intersects_ray(origin, direction)
+	if hit == null:
+		placement_ghost.visible = false
+		return
+	var snapped := Vector3(round(hit.x / TILE_SIZE) * TILE_SIZE, 0.06, round(hit.z / TILE_SIZE) * TILE_SIZE)
+	placement_ghost.position = snapped
+	var valid := abs(snapped.x) <= 14 and abs(snapped.z) <= 14
+	for existing in buildings:
+		if is_instance_valid(existing) and existing.position.distance_to(snapped) < 1.0:
+			valid = false
+			break
+	var cost: Dictionary = BUILDINGS.get(selected_building, {"gold": 0, "elixir": 0})
+	valid = valid and gold >= int(cost.get("gold", 0)) and elixir >= int(cost.get("elixir", 0))
+	placement_ghost_material.albedo_color = Color(0.25, 0.95, 0.35, 0.42) if valid else Color(0.98, 0.22, 0.16, 0.48)
+	placement_ghost.visible = true
 
 func _build_world() -> void:
 	var ground := MeshInstance3D.new()
@@ -388,13 +436,20 @@ func _create_default_village() -> void:
 func _select_building(building_name: String) -> void:
 	selected_building = building_name
 	selected_node = null
+	if placement_ghost != null:
+		placement_ghost.visible = false
 	detail_label.text = "Placing: %s | Tap an empty tile." % building_name
 	status_label.text = "Selected %s. Tap an empty tile to build." % building_name
 
 func _input(event: InputEvent) -> void:
 	if battle_active:
 		return
-	if event is InputEventScreenTouch and event.pressed:
+	if event is InputEventMouseMotion:
+		_update_placement_preview(event.position)
+	elif event is InputEventScreenDrag:
+		_update_placement_preview(event.position)
+	elif event is InputEventScreenTouch and event.pressed:
+		_update_placement_preview(event.position)
 		_try_place_at(event.position)
 	elif event is InputEventMagnifyGesture:
 		_zoom_camera(1.0 / maxf(event.factor, 0.1))
@@ -410,9 +465,7 @@ func _try_place_at(screen_position: Vector2) -> void:
 	# Ignore taps over the HUD.
 	var viewport_size := get_viewport().get_visible_rect().size
 	# Reserve only the actual HUD strips so most of the phone screen remains playable.
-	if screen_position.x >= viewport_size.x - 184:
-		return
-	if screen_position.y < 66 or screen_position.y >= viewport_size.y - 112:
+	if _is_hud_position(screen_position):
 		return
 	var camera := get_viewport().get_camera_3d()
 	if camera == null:
@@ -440,6 +493,7 @@ func _try_place_at(screen_position: Vector2) -> void:
 	elixir -= cost.elixir
 	_add_building(selected_building, snapped, true)
 	_update_hud()
+	_update_placement_preview(screen_position)
 	status_label.text = "%s built. It will generate resources over time." % selected_building
 
 func _add_building(kind: String, at: Vector3, announce: bool, level: int = 1) -> Node3D:
