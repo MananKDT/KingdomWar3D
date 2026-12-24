@@ -50,6 +50,7 @@ var enemy_nodes: Array[Node3D] = []
 var troop_nodes: Array[Node3D] = []
 var rng := RandomNumberGenerator.new()
 var selection_ring: MeshInstance3D
+var world_camera: Camera3D
 
 func _ready() -> void:
 	rng.randomize()
@@ -76,12 +77,12 @@ func _build_world() -> void:
 	ground.material_override = ground_mat
 	add_child(ground)
 
-	var camera := Camera3D.new()
-	camera.position = Vector3(0, 19, 22)
-	camera.rotation_degrees = Vector3(-43, 0, 0)
-	camera.current = true
-	camera.fov = 48
-	add_child(camera)
+	world_camera = Camera3D.new()
+	world_camera.position = Vector3(0, 19, 22)
+	world_camera.rotation_degrees = Vector3(-43, 0, 0)
+	world_camera.current = true
+	world_camera.fov = 48
+	add_child(world_camera)
 
 	var sun := DirectionalLight3D.new()
 	sun.rotation_degrees = Vector3(-55, -25, 0)
@@ -110,6 +111,43 @@ func _build_world() -> void:
 				tile_mat.albedo_color = Color(0.34, 0.61, 0.28)
 				tile_node.material_override = tile_mat
 				add_child(tile_node)
+	_add_world_decor()
+
+func _add_world_decor() -> void:
+	# Low-poly trees and rocks frame the buildable village without blocking its grid.
+	for i in range(18):
+		var side := i % 4
+		var offset := -15.0 + float(i / 4) * 7.0
+		var at := Vector3(offset, 0.0, -16.0) if side == 0 else Vector3(offset, 0.0, 16.0) if side == 1 else Vector3(-16.0, 0.0, offset) if side == 2 else Vector3(16.0, 0.0, offset)
+		var trunk := MeshInstance3D.new()
+		var trunk_mesh := CylinderMesh.new()
+		trunk_mesh.top_radius = 0.16
+		trunk_mesh.bottom_radius = 0.24
+		trunk_mesh.height = 1.2
+		trunk.mesh = trunk_mesh
+		trunk.position = at + Vector3(0, 0.6, 0)
+		var bark := StandardMaterial3D.new()
+		bark.albedo_color = Color(0.30, 0.17, 0.09)
+		trunk.material_override = bark
+		add_child(trunk)
+		var crown := MeshInstance3D.new()
+		var crown_mesh := SphereMesh.new()
+		crown_mesh.radius = 1.0
+		crown_mesh.height = 1.8
+		crown.mesh = crown_mesh
+		crown.position = at + Vector3(0, 1.75, 0)
+		crown.scale = Vector3(1.0, 1.15, 1.0)
+		var leaves := StandardMaterial3D.new()
+		leaves.albedo_color = Color(0.16 + float(i % 3) * 0.035, 0.38 + float(i % 2) * 0.06, 0.14)
+		leaves.roughness = 1.0
+		crown.material_override = leaves
+		add_child(crown)
+
+func _zoom_camera(factor: float) -> void:
+	if world_camera == null:
+		return
+	var distance := clampf(world_camera.position.z * factor, 14.0, 32.0)
+	world_camera.position = Vector3(0.0, distance * 0.86, distance)
 
 func _build_hud() -> void:
 	var layer := CanvasLayer.new()
@@ -358,8 +396,15 @@ func _input(event: InputEvent) -> void:
 		return
 	if event is InputEventScreenTouch and event.pressed:
 		_try_place_at(event.position)
-	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-		_try_place_at(event.position)
+	elif event is InputEventMagnifyGesture:
+		_zoom_camera(1.0 / maxf(event.factor, 0.1))
+	elif event is InputEventMouseButton and event.pressed:
+		if event.button_index == MOUSE_BUTTON_LEFT:
+			_try_place_at(event.position)
+		elif event.button_index == MOUSE_BUTTON_WHEEL_UP:
+			_zoom_camera(0.92)
+		elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+			_zoom_camera(1.08)
 
 func _try_place_at(screen_position: Vector2) -> void:
 	# Ignore taps over the HUD.
@@ -693,7 +738,7 @@ func _update_battle(delta: float) -> void:
 
 func _finish_raid() -> void:
 	battle_active = false
-	var percent := mini(battle_destroyed * 20 + int(fmod(battle_damage, 100.0) / 5.0), 100)
+	var percent := mini(battle_destroyed * 20, 100)
 	var reward_gold := 100 + percent * 8
 	var reward_elixir := 100 + percent * 8
 	gold = mini(gold + reward_gold, gold_capacity)
