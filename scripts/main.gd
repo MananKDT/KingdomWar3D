@@ -582,7 +582,7 @@ func _update_battle(delta: float) -> void:
 		if is_instance_valid(node):
 			node.visible = i > battle_destroyed
 	battle_label.text = "RAID  %d%% destroyed  |  %d troops left" % [mini(battle_destroyed * 20 + int(fmod(battle_damage, 100.0) / 5.0), 100), maxi(0, battle_troops - raid_losses)]
-	if battle_time >= battle_duration or battle_destroyed >= 5 or alive <= 0.0:
+	if battle_time >= battle_duration or battle_destroyed >= 5 or raid_losses >= battle_troops:
 		_finish_raid()
 
 func _finish_raid() -> void:
